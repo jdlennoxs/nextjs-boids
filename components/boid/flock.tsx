@@ -1,19 +1,20 @@
-// import type { NextPage } from 'next'
-// import Head from 'next/head'
-// import Image from 'next/image'
-// import styles from '../styles/Home.module.css'
-
-import { Canvas, useFrame } from "@react-three/fiber";
-import React, { useMemo, useRef } from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import React, { useMemo, useRef, useState, useEffect } from "react";
 import { ConeGeometry, EdgesGeometry, Matrix4, Vector3 } from "three";
+import Boid from "./boid";
 
-const Flock = ({ count }) => {
+export const Flock = ({ count }: { count: number }) => {
   const group = useRef();
+
+  let increment = 0;
+  useFrame(() => {
+    increment += 0.01;
+  });
 
   return (
     <group ref={group} name="flock" dispose={null}>
       {[...Array(count)].map((value, index) => {
-        const mass = 1 + Math.random();
+        const mass = 1 + Math.random() * (Math.random() * 2);
         const visibility = 50 + 10 * mass;
         const velocity = new Vector3(
           1,
@@ -22,7 +23,8 @@ const Flock = ({ count }) => {
         );
         const speed = 1 * mass;
         return (
-          <Boid
+          <FlockingBoid
+            increment={increment}
             key={index}
             index={index}
             position={[-200, Math.random() * 30, 100]}
@@ -39,14 +41,14 @@ const Flock = ({ count }) => {
   );
 };
 
-function Boid(props) {
+function FlockingBoid(props) {
   const edge = useMemo(
     () => new EdgesGeometry(new ConeGeometry(3, 8, 3), 0),
     []
   );
   const ref = useRef();
-  const { index } = props;
-
+  const { viewport, mouse } = useThree();
+  const { index, increment } = props;
   useFrame(() => {
     const { visibility, velocity, mass, speed } = ref.current.userData;
     const { position } = ref.current;
@@ -87,36 +89,79 @@ function Boid(props) {
         }
       });
 
-      force.add(separation.divideScalar(neighbours.length).clampLength(0, 1));
+      force.add(separation.divideScalar(neighbours.length).clampLength(0, 3));
       force.add(
         cohesion
           .divideScalar(neighbours.length)
           .sub(position)
-          .clampLength(0, 0.2)
+          .clampLength(0, 0.25)
       );
       force.add(
         alignment
           .divideScalar(neighbours.length)
           .sub(velocity)
-          .clampLength(0, 0.1)
+          .clampLength(0, 0.15)
       );
     }
 
     if (Math.abs(velocity.y) > 0) {
-      force.add(new Vector3(0, -velocity.y, 0).clampLength(0, 0.05));
+      force.add(new Vector3(0, -velocity.y / 2, 0).clampLength(0, 0.05));
+    }
+
+    if (Math.abs(velocity.x) > speed) {
+      force.add(new Vector3(-velocity.x, 0, 0).clampLength(0, 0.05));
+    }
+
+    if (Math.abs(velocity.z) > speed) {
+      force.add(new Vector3(0, 0, -velocity.z).clampLength(0, 0.05));
+    }
+
+    const point = new Vector3(
+      (Math.sin(increment) * 150) / 3,
+      Math.sin(increment) * 50,
+      (Math.cos(increment) * 150) / 3
+    );
+    const centre = point.distanceTo(ref.current.position);
+
+    if (centre < visibility * (3 / 2)) {
+      force.add(
+        // new Vector3(200, (mouse.y * viewport.height) / 2, (mouse.x * viewport.width) / 2)
+        point.sub(position).normalize().clampLength(0, 0.2)
+      );
     }
 
     velocity.add(force.divideScalar(mass).clampLength(0, 1 / mass));
-    velocity.clampLength(0.2, speed + 1);
+    velocity.clampLength(2, speed + 1);
 
-    if (Math.abs(ref.current.position.z) > 200) {
+    if (
+      Math.abs(ref.current.position.z) > 299 &&
+      Math.abs(ref.current.position.z) < 300
+    ) {
       ref.current.position.z = -ref.current.position.z;
+      // velocity.z = -velocity.z
     }
-    if (Math.abs(ref.current.position.y) > 100) {
-      ref.current.position.y = -ref.current.position.y;
+    if (Math.abs(ref.current.position.y) > 200) {
+      // ref.current.position.y = -ref.current.position.y;
+
+      velocity.y = -velocity.y;
     }
-    if (Math.abs(ref.current.position.x) > 200) {
+    if (
+      Math.abs(ref.current.position.x) > 299 &&
+      Math.abs(ref.current.position.x) < 300
+    ) {
       ref.current.position.x = -ref.current.position.x;
+
+      // velocity.x = -velocity.x
+    }
+
+    if (Math.abs(ref.current.position.z) > 350) {
+      ref.current.position.z = (Math.random() - 0.5) * 200;
+      // velocity.z = -velocity.z
+    }
+
+    if (Math.abs(ref.current.position.x) > 350) {
+      ref.current.position.x = (Math.random() - 0.5) * 200;
+      // velocity.x = -velocity.x
     }
     ref.current.position.x += velocity.x;
     ref.current.position.y += velocity.y;
@@ -127,42 +172,20 @@ function Boid(props) {
   });
 
   return (
-    <mesh {...props} ref={ref}>
-      <lineSegments
-        args={[edge]}
-        matrixAutoUpdate={false}
-        matrix={new Matrix4()
-          .makeTranslation(0, -1, 0)
-          .makeRotationX(Math.PI / 2)}
-        scale={props.mass}
-      >
-        <lineBasicMaterial color="black" />
-      </lineSegments>
-    </mesh>
+    <>
+      {/* <pointLight ref={light} position={[0, 100, 0]} intensity={2} /> */}
+      <mesh {...props} ref={ref}>
+        <lineSegments
+          args={[edge]}
+          matrixAutoUpdate={false}
+          matrix={new Matrix4()
+            .makeTranslation(0, -1, 0)
+            .makeRotationX(Math.PI / 2)}
+          scale={props.mass}
+        >
+          <lineBasicMaterial color="white" />
+        </lineSegments>
+      </mesh>
+    </>
   );
 }
-
-const Home = () => {
-  return (
-    <div className="App">
-      <Canvas
-        style={{ height: "700px" }}
-        camera={{
-          fov: 75,
-          position: [-100, 30, 100],
-          rotateY: -Math.PI / 4,
-          rotateZ: -Math.PI / 16,
-          rotateX: -Math.PI / 16,
-          type: "PerspectiveCamera",
-        }}
-      >
-        <fog attach="fog" args={["white", 0, 400]} />
-        <ambientLight />
-        <pointLight position={[0, 100, 0]} intensity={2} />
-        <Flock count={100} />
-      </Canvas>
-    </div>
-  );
-};
-
-export default Home;
